@@ -108,7 +108,7 @@ function marchMetal(scene) {
 
 // ── What lies on the surface and in the air ──
 const inShape = (rows) => `static float3 inShape(float3 v, float w) { const float4 x = float4(v, w); return float3(${rows.map((r) => `dot(float4(${r.map(n).join(', ')}), x)`).join(', ')}); }`;
-export function surfaceMetal({ file, usesSceneColors }, scene) {
+function surfaceMetal({ file, usesSceneColors }, scene) {
   const v = scene.palette, to = (p, w) => scene.rows.map((r) => r[0] * p[0] + r[1] * p[1] + r[2] * p[2] + r[3] * w), sun = scaled(to(v.sun, 0), scene.size);
   return `${file.source}
     ${inShape(scene.rows)}
@@ -123,7 +123,7 @@ export function surfaceMetal({ file, usesSceneColors }, scene) {
       ${PARAMETERS} return max(${file.entry}(x, fp), 0.0f);
     }`;
 }
-export const airMetal = (file, rows) => `${file.source}
+const airMetal = (file, rows) => `${file.source}
     ${inShape(rows)}
     static float3 airAt(float3 color, float3 eye, float3 rd, bool hit, float distance, float2 passing, float time) {
       AtmosphereInput x; x.color = color; x.rayOrigin = inShape(eye, 1); x.rayDirection = normalize(inShape(rd, 0)); x.hit = hit; x.distance = hit ? distance : 1000.0f; x.time = time; x.glow = passing.x; x.steps = passing.y;
@@ -145,7 +145,7 @@ Aim aim(ivec2 id, int block) {
 const HEAD = '#version 300 es\nprecision highp float; precision highp int; precision highp sampler2D;\n';
 
 /// The app's filters over the finished picture, or null. Row 0 is at the bottom here, and at the top in the app.
-export function filterFor({ kernel, outline }) {
+function filterFor({ kernel, outline }) {
   if (!kernel && !outline) return null;
   const places = kernel?.places ?? 0;
   return HEAD + `
@@ -180,7 +180,6 @@ export function distanceOf(scene) {
 
 /// The shaders of a scene: `blocks`, which clears the way for a block of pixels at once, and `picture`, and the
 /// app's filters over that, `filter`.
-/// `sampled` is `picture` for some of the pixels.
 /// `blocks` is null for a scene whose rays have to be followed one by one.
 export function shadersFor(scene) {
   const { palette: v, surface, atmospheres, bounds, clearing, steps, repeat } = scene, unit = literal(scene.size), inverse = literal(1 / scene.size);
@@ -193,7 +192,7 @@ export function shadersFor(scene) {
   // An atmosphere may ask how close a ray passed to surfaces, or how many steps it took. The march then keeps count.
   const passing = atmospheres.some((a) => a.file.readsPassing), counts = `
 const float kNear = 0.04, kPixels = 3.0, kUnit = ${unit};
-float seen(float t) { return min(exp(1.5 - 2.0 * t * ${literal(scene.nearnessFade)}), 1.0); }`;
+float seen(float t) { return min(exp(${literal(scene.nearnessClear)} - 2.0 * t * ${literal(scene.nearnessFade)}), 1.0); }`;
   const FRAME = `${Frame} frameNow() { return ${Frame}(viewer, clearing, reach); }`;
 
   const blocks = steps ? null : HEAD + VIEW + AIM + written() + `
@@ -221,9 +220,9 @@ void main() {
   const place = ['orbit.x', 'orbit.y', `clamp(t * ${inverse} * 0.1, 0.0, 1.0)`, 'orbit.z', 'clamp(n.y * 0.5 + 0.5, 0.0, 1.0)', `mix(orbit.x, orbit.y, ${literal(Math.min(Math.max(v.mix, 0), 1))})`][v.mapping] ?? 'orbit.x';
   const warmth = Math.min(Math.max(v.spotWarmth, -1), 1), exact = (e) => `${marchAll}(${e}, f, level, tear)`, touching = steps ? `${literal(steps.floor)} + ${literal(steps.slope)} * t` : `${literal(scene.hitSize)} * pixel * t`;
 
-  // The picture's shader is put together from fragments, one for each thing it does, and holds only what this scene uses.
-  // `assemble` fills in the two slots in which the passes differ: which pixel it draws, and what it hands on.
-  const space = HEAD + VIEW + AIM + written() + '\n' + (surfaceText?.glsl ?? '') + air.map((a) => a.glsl).join('\n'), helpers = `${FRAME}
+  const picture = HEAD + VIEW + AIM + written() + '\n' + (surfaceText?.glsl ?? '') + air.map((a) => a.glsl).join('\n') + `
+uniform sampler2D cleared; layout(location = 0) out vec4 shown;
+${FRAME}
 ${counts}
 const vec4 kStops[${v.stops.length}] = vec4[](${v.stops.map(vec).join(', ')});
 vec3 gradientAt(float t) {
@@ -251,7 +250,8 @@ float shadeTo(vec3 p, vec3 way, vec3 n, ${Frame} f) {
   for (int k = 0; k < 3 && t <= 4.0 && s > 0.2; ++k) { float h = ${steps ? `${extra.fewer}(p + t * kUnit * way, f)` : exact('p + t * kUnit * way')} / kUnit; s = min(s, 10.0 * h / t); t += max(h >= 0.8 * last ? 1.5 * h : h, 0.15); last = h; }
   return max(clamp(s, 0.0, 1.0), 0.2);
 }
-`, follow = ` Aim look = aim(id, 1); vec3 rd = look.rd; float pixel = look.pixel; ${Frame} f = frameNow();
+void main() {
+  ivec2 id = ivec2(gl_FragCoord.xy); Aim look = aim(id, 1); vec3 rd = look.rd; float pixel = look.pixel; ${Frame} f = frameNow();
   vec2 begun = ${steps ? 'vec2(0)' : 'texelFetch(cleared, id / 4, 0).xy'}; float t = begun.x, tear; int level = 0; bool hit = false;
   float count = 0.0, before = 0.0, last = 0.0, over = 1.0, taken = begun.y, part = 0.0;
 ${steps ? `  t = max(t, ${literal(steps.start)});` : ''}
@@ -264,7 +264,7 @@ ${passing ? `    float near = 0.0008 * t, touch = max(near + 0.0005 * kUnit, kPi
 ${steps ? `    float jump = ${extra.nextJump}(eye + t * rd, rd); if (e >= jump) { t += jump; t += 2e-6 * max(t, length(eye)); } else t += e;`
     : `    t += ${scene.tears ? 'min(e, tear + 0.25 * pixel * t + 1e-5)' : 'e'};`}
   }
-`, shade = `  vec2 passing = vec2(0.25 * (hit ? before : count), min(taken / ${literal(scene.countedSteps)}, 1.0)); vec3 c = vec3(0);
+  vec2 passing = vec2(0.25 * (hit ? before : count), min(taken / ${literal(scene.countedSteps)}, 1.0)); vec3 c = vec3(0);
   if (hit) {
     vec3 p = eye + t * rd, n;
 ${steps ? `    // Not at the wall of the cleared room, which the formula knows nothing of.
@@ -281,12 +281,12 @@ ${surface ? `    c = ${surfaceAt}(own, p, n, rd, orbit, shade, time, right, up, 
     float edge = max(1.0 - clamp(-dot(n, rd), 0.0, 1.0), 0.0), glance = 0.04 + 0.96 * edge * edge * edge * edge * edge;
     c += 2.0 * glance * (pow(max(dot(n, normalize(spot - rd)), 1e-6), ${literal(v.shininess)}) * bright * warm + pow(max(dot(n, normalize(sun - rd)), 1e-6), ${literal(v.shininess)}) * sunny);`}
   }
-`, finish = `${through(false)}  c = clamp(c, 0.0, 8.0);
+${through(false)}  c = clamp(c, 0.0, 8.0);
 ${v.hueAmount > 0 ? `  {   // around the colour wheel
     vec3 y = vec3(dot(c, vec3(0.299, 0.587, 0.114)), dot(c, vec3(0.596, -0.274, -0.322)), dot(c, vec3(0.211, -0.523, 0.312))); float i = y.y * hue.x - y.z * hue.y, q = y.y * hue.y + y.z * hue.x;
     c = mix(c, clamp(vec3(y.x + 0.956 * i + 0.621 * q, y.x - 0.272 * i - 0.647 * q, y.x - 1.106 * i + 1.703 * q), 0.0, 1.0), ${literal(v.hueAmount)});
   }` : ''}
-  c = mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, ${literal(v.saturation)}${v.pulseAmount > 0 ? ` * (1.0 + ${literal(0.5 * v.pulseAmount)} * sin(6.2831853 * ${literal(v.pulseRate)} * time))` : ''}); c = (c - 0.5) * ${literal(v.contrast)} + 0.5;   // the app's Pulse swells the colours and lets them go
+  c = mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, ${literal(v.saturation)}${v.pulseAmount > 0 ? ` * (1.0 + ${literal(0.5 * v.pulseAmount)} * sin(6.2831853 * ${literal(v.pulseRate)} * time))` : ''});   // the app's Pulse swells the colours and lets them go c = (c - 0.5) * ${literal(v.contrast)} + 0.5;
 ${through(true)}
 ${v.bloomStrength > 1e-3 ? `  { float bright = dot(c, vec3(0.299, 0.587, 0.114)), from = ${literal(0.52 - 0.3 * v.bloomStrength)}, amount = smoothstep(from - 0.18, from + 0.18, bright) * ${literal(0.18 + 1.25 * v.bloomStrength)};
     ${passing ? `if (hit) amount += smoothstep(0.04, 0.35, clamp(passing.x * ${literal(v.bloomPassing)}, 0.0, 1.0)) * ${literal(0.25 + 0.95 * v.bloomStrength)};` : ''}
@@ -297,14 +297,7 @@ ${v.vignette > 1e-3 ? `  { vec2 at = clamp(0.5 + 0.5 * (vec2(dot(rd, right), dot
   c = max(c, 0.0); c = mix(min(c, 1.0), clamp(c * (2.51 * c + 0.03) / (c * (2.43 * c + 0.59) + 0.14), 0.0, 1.0), ${literal(v.tonemap)}); c = clamp(pow(max(c, 1e-4), vec3(${literal(v.gamma)})), 0.0, 1.0);
 ${bounds?.fade > 0 ? `  if (hit) c *= 1.0 - smoothstep(${literal(-bounds.fade)}, 0.0, ${edgeAt}(eye + t * rd - ${vec(bounds.centre)}, ${literal(bounds.radius)}, ${literal(bounds.shape)}));` : ''}
   shown = vec4(c, 1);   // linear light: the picture is stored as sRGB
-`;
-  const assemble = ({ outputs = '', pixel = 'ivec2 id = ivec2(gl_FragCoord.xy);', handOn = '' } = {}) => `${space}
-uniform sampler2D cleared; layout(location = 0) out vec4 shown;${outputs}
-${helpers}void main() {
-  ${pixel}${follow}${shade}${finish}${handOn}}`;
-  const picture = assemble();
-  // The same for the fragments engine (fragments/renderer.js): `stride` 2 draws every second pixel each way, and how far each ray went is handed on.
-  const sampled = assemble({ outputs: ' layout(location = 1) out float reached; uniform int stride;', pixel: 'ivec2 id = ivec2(gl_FragCoord.xy) * stride;', handOn: '  reached = hit ? t : 0.0;\n' });
+}`;
   const isMoving = v.cycling !== 0 || (v.pulseAmount > 0 && v.pulseRate !== 0) || (v.hueAmount > 0 && v.hueSpeed !== 0) || [surface, ...atmospheres].some((e) => e && /\.\s*time\b/.test(e.file.source));
-  return { blocks, picture, sampled, filter: filterFor(scene), isMoving };
+  return { blocks, picture, filter: filterFor(scene), isMoving };
 }
