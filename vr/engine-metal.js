@@ -1,4 +1,4 @@
-// The engine's own Metal. Generated: run WebExport/tools/copy_engine_metal.py after the engine changes.
+// The engine's own Metal. Generated: run tools/copy_engine_metal.py after the engine changes.
 
 export const SHARED = String.raw`static float solidEdge(float3 p, float radius, float shape) {
     const float3 q = abs(p);

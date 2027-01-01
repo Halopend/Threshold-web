@@ -1,4 +1,4 @@
-// Runs out/vr/browsers.html in browsers on this computer and prints what each one drew and how fast.
+// Runs vr/browsers.html in browsers on this computer and prints what each one drew and how fast.
 //
 //   node tools/check_browsers.mjs [BROWSER...] [--scenes quick|all|NAME] [--stack webgl2|webgpu] [--time 0] [--save FOLDER] [--patience SECONDS] [--args=SWITCH ...]
 //   node tools/check_browsers.mjs chromium --scenes all --stack webgl2 --time 0 --keep
@@ -17,7 +17,7 @@ import path from 'node:path';
 import { parseArgs } from 'node:util';
 
 const { values: asked, positionals } = parseArgs({ allowPositionals: true, options: { scenes: { type: 'string', default: 'quick' }, stack: { type: 'string' }, time: { type: 'string' }, save: { type: 'string' }, keep: { type: 'boolean' }, patience: { type: 'string' }, args: { type: 'string', multiple: true } } });
-const SITE = path.resolve(import.meta.dirname, '../out'), SILENCE = (Number(asked.patience) || 180) * 1000, TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.jpg': 'image/jpeg', '.png': 'image/png', '.json': 'application/json' };
+const SITE = path.resolve(import.meta.dirname, '..'), SILENCE = (Number(asked.patience) || 180) * 1000, TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.jpg': 'image/jpeg', '.png': 'image/png', '.json': 'application/json' };
 let heard = () => {};
 const answers = new Map(), github = (at) => answers.get(at) ?? answers.set(at, fetch(`https://api.github.com/${at}`, { headers: process.env.GITHUB_TOKEN ? { authorization: `Bearer ${process.env.GITHUB_TOKEN}` } : {} }).then(async (r) => ({ status: r.status, text: await r.text() }))).get(at);
 const server = http.createServer(async (ask, answer) => {
