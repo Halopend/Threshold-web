@@ -262,7 +262,7 @@ ${steps ? `    float jump = ${extra.nextJump}(eye + t * rd, rd); if (e >= jump) 
     vec3 p = eye + t * rd, n;
 ${steps ? `    // Not at the wall of the cleared room, which the formula knows nothing of.
     if (${clearing ? `f.clearing.w < 0.001 || ${edgeAt}(p - f.viewer.xyz, f.clearing.x, f.clearing.y) > f.clearing.z + 0.15` : 'true'}) n = ${extra.facing}(p, t); else` : ''}
-    n = slope(p, 0.5 * pixel * t, f);
+    n = slope(p - pixel * t * rd, 0.5 * pixel * t, f);   // from a pixel nearer the viewer, as in engine/stages.js
     vec4 orbit = vec4(${orbitAt}(p), 1);${levels > 1 ? ` orbit.y = (float(level) + 0.5) / ${literal(levels)};` : ''}
 ${corners ? `    { float open = 1.0, share = 1.0; for (int k = 0; k < 5; ++k) { float h = (0.01 + 0.02 * float(k * k)) * kUnit; int other; open -= (h - ${marchAll}(p + h * n, f, other, tear)) / kUnit * share; share *= 0.7; } orbit.w = clamp(open, 0.0, 1.0); }` : ''}
     vec2 shade = ${shadows ? `vec2(shadeTo(p, ${vec(towards)}, n, f), shadeTo(p, normalize(${vec(v.spot)} - p), n, f))` : 'vec2(1)'};

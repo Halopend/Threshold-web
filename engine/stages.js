@@ -157,7 +157,9 @@ fn shade_to(p: vec3f, way: vec3f, n: vec3f) -> f32 {
   let landed = landings[place]; let level = landed.level & 255; if (level == 0 || around[place].edge.y == view.lit) { return; }
   let look = aimed(here, 1); let t = landed.t; let p = view.eye.xyz + t * look.rd; var n: vec3f;
 ${steps ? `  // Not at the wall of the cleared room, which the formula knows nothing of.
-  if (${clearing ? 'view.clearing.w < 0.001 || edgeOf(p - view.viewer.xyz, view.clearing.x, view.clearing.y) > view.clearing.z + 0.15' : 'true'}) { n = facingOf(p, t); } else { n = slope(p, 0.5 * look.pixel * t); }` : '  n = slope(p, 0.5 * look.pixel * t);'}
+  if (${clearing ? 'view.clearing.w < 0.001 || edgeOf(p - view.viewer.xyz, view.clearing.x, view.clearing.y) > view.clearing.z + 0.15' : 'true'}) { n = facingOf(p, t); } else { n = slope(p, 0.5 * look.pixel * t); }` : `  // From a pixel nearer the viewer. Some formulas have sheets without thickness: a ray can end just behind one, or so near that the four places
+  // around it lie on both sides, and it then seemed to face away in squares and stripes.
+  n = slope(p - look.pixel * t * look.rd, 0.5 * look.pixel * t);`}
   var orbit = vec4f(orbitOf(p), 1);${levels > 1 ? ` orbit.y = (f32(level) - 0.5) / ${literal(levels)};` : ''}
 ${corners ? '  var open = 1.0; var share = 1.0; for (var k = 0; k < 5; k++) { let h = (0.01 + 0.02 * f32(k * k)) * view.unit; open -= (h - at(p + h * n).x) / view.unit * share; share *= 0.7; } orbit.w = clamp(open, 0.0, 1.0);' : ''}
   landings[place].facing = folded(n);
